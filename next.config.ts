@@ -28,16 +28,34 @@ const nextConfig: NextConfig = {
     // Origin is convoblog.wpenginepowered.com; the WP install serves a
     // branded landing at / and articles at /:slug.
     const wpOrigin = "https://convoblog.wpenginepowered.com";
-    return [
-      { source: "/blog", destination: `${wpOrigin}/` },
-      { source: "/blog/:path*", destination: `${wpOrigin}/:path*` },
-      // WP REST API — public discovery + block editor + Yoast sitemap etc.
-      { source: "/wp-json/:path*", destination: `${wpOrigin}/wp-json/:path*` },
-      // WP core + theme + uploaded media assets — must proxy through so
-      // relative asset URLs from the WP HTML resolve under our origin.
-      { source: "/wp-content/:path*", destination: `${wpOrigin}/wp-content/:path*` },
-      { source: "/wp-includes/:path*", destination: `${wpOrigin}/wp-includes/:path*` },
-    ];
+    return {
+      // Home is served from the static v2 landing (public/home-v2, synced from
+      // marketing-v2/site via design/qa/sync-to-app.sh).
+      // Rollback: delete this beforeFiles entry and the React home at
+      // (marketing)/page.tsx serves again. Old home stays reachable at /home-v1.
+      beforeFiles: [{ source: "/", destination: "/home-v2/index.html" }],
+      afterFiles: [
+        { source: "/home-v1", destination: "/" },
+        { source: "/blog", destination: `${wpOrigin}/` },
+        { source: "/blog/:path*", destination: `${wpOrigin}/:path*` },
+        // WP REST API — public discovery + block editor + Yoast sitemap etc.
+        {
+          source: "/wp-json/:path*",
+          destination: `${wpOrigin}/wp-json/:path*`,
+        },
+        // WP core + theme + uploaded media assets — must proxy through so
+        // relative asset URLs from the WP HTML resolve under our origin.
+        {
+          source: "/wp-content/:path*",
+          destination: `${wpOrigin}/wp-content/:path*`,
+        },
+        {
+          source: "/wp-includes/:path*",
+          destination: `${wpOrigin}/wp-includes/:path*`,
+        },
+      ],
+      fallback: [],
+    };
   },
   async redirects() {
     return [
