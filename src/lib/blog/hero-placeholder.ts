@@ -105,6 +105,24 @@ function readBrandPrimaryColour(brand: Record<string, unknown>): string {
   return readString(colors.primary) ?? "#71717A";
 }
 
+export type HeroImageStatus = "ai" | "removed" | "fallback";
+
+/**
+ * Stored hero state for a post, read from `metadata.aiHeroImage`:
+ * - "removed": the hero was deliberately removed, so render no image at all.
+ * - "ai": a generated hero is active.
+ * - "fallback": anything else (legacy post, failed generation, or a revert),
+ *   where `hero.url` holds the gradient placeholder or an author-supplied URL.
+ * Kept in this dependency-free module so the checklist and UI can use it
+ * without pulling in the generation pipeline.
+ */
+export function heroImageStatus(metadata: Record<string, unknown>): HeroImageStatus {
+  const state = isRecord(metadata.aiHeroImage) ? metadata.aiHeroImage : {};
+  if (readString(state.removedAt)) return "removed";
+  if (readString(state.activeUrl)) return "ai";
+  return "fallback";
+}
+
 export function heroPlaceholderUrlForBrand(brand: Record<string, unknown>): string {
   const colour = pickHeroPlaceholderColour(readBrandPrimaryColour(brand));
   return new URL(`/hero-placeholders/gradient-${colour}.jpg`, APP_CONFIG.url).toString();

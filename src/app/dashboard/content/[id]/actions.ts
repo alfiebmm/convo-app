@@ -16,6 +16,7 @@ import {
   generateAndStoreHeroImage,
   loadTenantHeroImageConfig,
   persistGeneratedHero,
+  removeHeroFromMetadata,
   revertAiHeroMetadata,
 } from "@/lib/blog/hero-image";
 import { heroPlaceholderUrlForBrand } from "@/lib/blog/hero-placeholder";
@@ -176,6 +177,9 @@ export async function regenerateHeroImage(blogPostId: string) {
     .limit(1);
   if (!post) return { ok: false, error: "Blog post not found" };
 
+  // Tenant hero settings (style prompt, enabled flag, cap) are re-read on every
+  // regeneration so the latest saved settings apply, and the subject comes from
+  // the latest saved article via the same path as first generation.
   const config = await loadTenantHeroImageConfig(tenant.id);
   if (!config) return { ok: false, error: "Tenant not found" };
 
@@ -189,6 +193,8 @@ export async function regenerateHeroImage(blogPostId: string) {
   });
 
   if (!result.ok) {
+    // Nothing is persisted on failure: the current hero, or the removed
+    // (no image) state, stays exactly as it was.
     revalidatePath(`/dashboard/content/${blogPostId}`);
     return { ok: false, error: result.reason };
   }
@@ -219,6 +225,36 @@ export async function regenerateHeroImage(blogPostId: string) {
     metadata: nextMetadata,
     content: defaultBlogRender({ brand, post: nextPost }),
     contentSemantic: defaultBlogSemanticRender({ brand, post: nextPost }),
+  });
+
+  revalidatePath(`/dashboard/content/${blogPostId}`);
+  return { ok: true };
+}
+
+export async function removeHeroImage(blogPostId: string) {
+  const [user, tenant] = await Promise.all([getCurrentUser(), getCurrentTenant()]);
+  if (!user || !tenant) {
+    return { ok: false, error: "Not authorised" };
+  }
+
+  const [post] = await db
+    .select()
+    .from(blogPosts)
+    .where(and(eq(blogPosts.id, blogPostId), eq(blogPosts.tenantId, tenant.id)))
+    .limit(1);
+  if (!post) return { ok: false, error: "Blog post not found" };
+
+  const metadata = metadataRecord(post.metadata);
+  const brand = resolveBrandJson(tenant, resolveCtaConfig(tenant));
+  const nextMetadata = removeHeroFromMetadata({ metadata });
+  const postJson = blogPostJsonFromMetadata(nextMetadata);
+
+  await persistGeneratedHero({
+    tenantId: tenant.id,
+    postId: post.id,
+    metadata: nextMetadata,
+    content: defaultBlogRender({ brand, post: postJson }),
+    contentSemantic: defaultBlogSemanticRender({ brand, post: postJson }),
   });
 
   revalidatePath(`/dashboard/content/${blogPostId}`);

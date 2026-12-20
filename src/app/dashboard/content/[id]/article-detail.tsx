@@ -9,10 +9,12 @@ import type {
 import type { BlogPostDetail } from "@/lib/blog/queries";
 
 import { BlogPostStatusPill } from "../content-list";
+import { heroImageStatus } from "@/lib/blog/hero-placeholder";
+
 import {
   regenerateHeroImage,
+  removeHeroImage,
   revalidatePrePublishChecklist,
-  revertHeroImage,
   saveBlogPostSeo,
 } from "./actions";
 import { PublishBlogPostButton } from "./publish-blog-post-button";
@@ -295,11 +297,15 @@ function groundingSummary(metadata: JsonRecord): string | null {
 function heroImageState(metadata: JsonRecord) {
   const state = nestedRecord(metadata, "aiHeroImage");
   const images = Array.isArray(state.images) ? state.images : [];
-  const activeUrl = stringValue(state.activeUrl);
+  const status = heroImageStatus(metadata);
+  const removed = status === "removed";
+  const activeUrl = removed ? null : stringValue(state.activeUrl);
   const hero = nestedRecord(metadata, "hero");
   return {
+    status,
+    removed,
     activeUrl,
-    currentUrl: activeUrl ?? stringValue(hero.url),
+    currentUrl: removed ? null : (activeUrl ?? stringValue(hero.url)),
     imageCount: images.length,
     revertedAt: stringValue(state.revertedAt),
   };
@@ -311,9 +317,9 @@ function HeroImagePanel({ post }: { post: BlogPostDetail }) {
     "use server";
     await regenerateHeroImage(post.id);
   };
-  const revert = async () => {
+  const remove = async () => {
     "use server";
-    await revertHeroImage(post.id);
+    await removeHeroImage(post.id);
   };
 
   return (
@@ -322,14 +328,18 @@ function HeroImagePanel({ post }: { post: BlogPostDetail }) {
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Hero image</h2>
           <p className="mt-1 text-sm text-slate-500">
-            {state.activeUrl
-              ? "AI hero image active"
-              : state.revertedAt
-                ? "Gradient placeholder active after revert"
-                : "Gradient placeholder active"}
+            {state.removed
+              ? "Hero image removed. This article shows and publishes with no hero image."
+              : state.activeUrl
+                ? "AI hero image active"
+                : state.revertedAt
+                  ? "Gradient placeholder active after revert"
+                  : "Gradient placeholder active"}
           </p>
           <p className="mt-2 break-all text-xs text-slate-500">
-            {state.currentUrl ?? "No hero image URL recorded"}
+            {state.removed
+              ? "Generate a new image to restore the hero."
+              : (state.currentUrl ?? "No hero image URL recorded")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -338,22 +348,27 @@ function HeroImagePanel({ post }: { post: BlogPostDetail }) {
               type="submit"
               className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
             >
-              Regenerate hero image
+              {state.removed ? "Generate hero image" : "Regenerate hero image"}
             </button>
           </form>
-          <form action={revert}>
-            <button
-              type="submit"
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Revert to gradient placeholder
-            </button>
-          </form>
+          {state.removed ? null : (
+            <form action={remove}>
+              <button
+                type="submit"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Remove hero image
+              </button>
+            </form>
+          )}
         </div>
       </div>
       <dl className="mt-4 grid gap-4 sm:grid-cols-2">
         <DetailItem label="AI images generated" value={state.imageCount} />
-        <DetailItem label="Active AI image" value={state.activeUrl ? "Yes" : "No"} />
+        <DetailItem
+          label="Active AI image"
+          value={state.removed ? "Removed" : state.activeUrl ? "Yes" : "No"}
+        />
       </dl>
     </section>
   );

@@ -1091,3 +1091,51 @@ test("Australian English violations are normalised before final save", async () 
   assert.equal(prompts.length, 1);
   assert.match((inserts[0].metadata as BlogPostJson).intro, /colour labels/);
 });
+
+test("removed hero renders no image in HTML, semantic HTML, or structured data", () => {
+  const brand = validBrand();
+  const withHero: BlogPostJson = {
+    ...validPost(),
+    hero: { url: "https://cdn.example.com/hero.jpg", alt: "A pharmacist at a counter" },
+  };
+  const removed: BlogPostJson = {
+    ...withHero,
+    hero: { url: "", alt: withHero.hero.alt },
+    seo: { ...withHero.seo, ogImage: null as unknown as string },
+  };
+  const postErrors = (post: BlogPostJson) =>
+    validate({ brand, post }).filter((result) => result.file !== "brand");
+  const renderFull = (post: BlogPostJson) =>
+    render({
+      brand,
+      post,
+      stylesPath: path.join(process.cwd(), "src/lib/blog/template-pack/_tokenised.css"),
+      templatePath: path.join(process.cwd(), "src/lib/blog/template-pack/template.html"),
+    });
+  const articleJsonLd = (html: string) =>
+    JSON.parse(
+      html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? "null",
+    ) as Record<string, unknown>;
+
+  // The removed state stays schema-valid (empty hero.url, null ogImage).
+  assert.deepEqual(postErrors(removed), postErrors(withHero));
+
+  const heroHtml = renderFull(withHero);
+  assert.match(heroHtml, /<figure class="gh-blog-article-hero__image">/);
+  assert.match(heroHtml, /property="og:image" content="https:\/\/cdn\.example\.com\/hero\.jpg"/);
+  assert.deepEqual(articleJsonLd(heroHtml).image, ["https://cdn.example.com/hero.jpg"]);
+
+  const html = renderFull(removed);
+  assert.doesNotMatch(html, /<figure class="gh-blog-article-hero__image">/);
+  assert.doesNotMatch(html, /property="og:image"|name="twitter:image"/);
+  assert.match(html, /name="twitter:card" content="summary"/);
+  assert.doesNotMatch(html, /hero-placeholders|<img src=""/);
+  assert.equal(articleJsonLd(html)["@type"], "Article");
+  assert.equal("image" in articleJsonLd(html), false);
+  assert.match(html, /<h1 class="gh-blog-article-title">/);
+
+  const semantic = renderSemantic({ brand, post: removed });
+  assert.doesNotMatch(semantic, /<figure>|<img\b|hero-placeholders/);
+  assert.equal("image" in articleJsonLd(semantic), false);
+  assert.match(renderSemantic({ brand, post: withHero }), /<figure>/);
+});

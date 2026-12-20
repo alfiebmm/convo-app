@@ -4,6 +4,7 @@ import type { TenantSettings } from "@/lib/publishing";
 
 import { validateJsonLd } from "./jsonld-validator";
 import { groundingReportFromMetadata } from "./grounding";
+import { heroImageStatus } from "./hero-placeholder";
 import type { BlogPostDetail } from "./queries";
 import postSchema from "./schemas/post.schema.json";
 import { validateSeoMetadata } from "./seo";
@@ -145,7 +146,11 @@ function extractJsonLd(content: string): object[] {
   return nodes;
 }
 
-function schemaMessage(post: BlogPostJson, renderedContent: string): string | null {
+function schemaMessage(
+  post: BlogPostJson,
+  renderedContent: string,
+  options: { heroRemoved?: boolean } = {},
+): string | null {
   const structure = validatePostStructure(post);
   if (structure) return structure.message;
 
@@ -158,7 +163,18 @@ function schemaMessage(post: BlogPostJson, renderedContent: string): string | nu
   if (jsonLdNodes.length === 0) return "JSON-LD script is missing.";
 
   const jsonLd = validateJsonLd(jsonLdNodes.length === 1 ? jsonLdNodes[0] : jsonLdNodes);
-  const firstError = jsonLd.issues.find((issue) => issue.severity === "error");
+  // A deliberately removed hero publishes with no image at all, so the
+  // "image required" rule is waived for that state only. A missing image on any
+  // other post (legacy or failed generation) still fails.
+  const firstError = jsonLd.issues.find(
+    (issue) =>
+      issue.severity === "error" &&
+      !(
+        options.heroRemoved &&
+        issue.field === "image" &&
+        issue.message === "Required field missing"
+      ),
+  );
   return firstError ? `JSON-LD ${firstError.path}: ${firstError.message}` : null;
 }
 
@@ -317,6 +333,7 @@ export function runPrePublishChecklist(
   const postJson = asBlogPostJson(post);
   const seo = validateSeoMetadata(postJson);
   const contentForSchema = post.contentSemantic ?? post.content;
+  const heroRemoved = heroImageStatus(post.metadata ?? {}) === "removed";
 
   const items: ChecklistItemResult[] = [
     result(
@@ -330,7 +347,7 @@ export function runPrePublishChecklist(
       issueFor("slug", seo.issues) ??
         (slugIsValid(postJson.slug) ? null : "Slug must be lowercase kebab-case."),
     ),
-    result("schema_valid", schemaMessage(postJson, contentForSchema)),
+    result("schema_valid", schemaMessage(postJson, contentForSchema, { heroRemoved })),
     result(
       "canonical_url",
       postJson.seo?.canonicalUrl
@@ -340,7 +357,7 @@ export function runPrePublishChecklist(
     result("internal_links", internalLinkMessage(postJson, checklistTenant)),
     result(
       "og_fields",
-      postJson.seo?.ogImage && postJson.seo?.metaTitle
+      (postJson.seo?.ogImage || heroRemoved) && postJson.seo?.metaTitle
         ? null
         : "Open Graph image and title are required.",
     ),

@@ -234,7 +234,13 @@ export function WordPressArticlePreview({
         </header>
 
         <section className="bg-[var(--wp-brand-surface)] px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-20">
-          <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.82fr)] lg:items-center">
+          <div
+            className={
+              hero.url
+                ? "mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.82fr)] lg:items-center"
+                : "mx-auto grid max-w-6xl gap-8"
+            }
+          >
             <div className="min-w-0">
               {post.topic ? (
                 <p className="mb-4 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--wp-brand-primary)]">

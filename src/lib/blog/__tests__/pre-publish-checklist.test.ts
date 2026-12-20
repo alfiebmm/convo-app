@@ -227,6 +227,37 @@ test("og_fields fails when OG image is absent", () => {
   assert.equal(item("og_fields", makePost(post))?.status, "fail");
 });
 
+test("a deliberately removed hero publishes with no image and passes image checks", () => {
+  const removedJson = validPostJson({
+    hero: { url: "", alt: "A pharmacist reviewing medicine notes on a counter." },
+    seo: { ...validPostJson().seo, ogImage: null as unknown as string },
+  });
+  const post = makePost(removedJson);
+  post.metadata.aiHeroImage = {
+    activeUrl: null,
+    removedAt: "2026-09-11T00:00:00.000Z",
+    images: [],
+  };
+
+  const result = runPrePublishChecklist(post, tenant());
+
+  assert.equal(result.items.find((candidate) => candidate.id === "og_fields")?.status, "pass");
+  assert.equal(result.items.find((candidate) => candidate.id === "schema_valid")?.status, "pass");
+  assert.equal(result.ok, true);
+});
+
+test("a missing image without the removed marker still fails image checks", () => {
+  const fallbackJson = validPostJson({
+    hero: { url: "", alt: "A pharmacist reviewing medicine notes on a counter." },
+    seo: { ...validPostJson().seo, ogImage: null as unknown as string },
+  });
+  const post = makePost(fallbackJson);
+  post.metadata.aiHeroImage = { activeUrl: null, lastError: "generation_failed" };
+
+  assert.equal(item("og_fields", post)?.status, "fail");
+  assert.equal(item("schema_valid", post)?.status, "fail");
+});
+
 test("locale_en_au fails on US spelling", () => {
   assert.equal(item("locale_en_au", makePost(validPostJson({ intro: "Pharmacists explain favorite medicine routines." })))?.status, "fail");
 });

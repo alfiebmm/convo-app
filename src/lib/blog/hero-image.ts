@@ -7,11 +7,23 @@ import { getOpenAIClient } from "@/lib/openai";
 import { getSupabaseClient } from "@/lib/supabase-client";
 
 import type { BrandJson } from "./create";
+import { heroImageStatus, type HeroImageStatus } from "./hero-placeholder";
 import type { BlogPostJson } from "./writing-rules";
 
+export { heroImageStatus, type HeroImageStatus };
+
 export const HERO_IMAGE_BUCKET = "tenant-brand-assets";
+// Generic default for ANY business. Keep this free of tenant, sector, or
+// geography assumptions: the subject comes from the article itself and any
+// brand-specific look comes from the tenant's saved style prompt.
 export const SYSTEM_HERO_IMAGE_STYLE_PROMPT =
-  "photorealistic natural light editorial hero image, no text, no logos, 16:9 composition, subject relevant to the article topic";
+  "Photorealistic editorial photograph in natural light, candid and unposed with a documentary feel, not a staged stock-photo pose, 16:9 landscape composition";
+// Always appended, including when a tenant style prompt replaces the default.
+export const HERO_IMAGE_HARD_CONSTRAINTS =
+  "No text, lettering, captions, watermarks, logos or brand marks anywhere in the image.";
+const HERO_SUBJECT_SUMMARY_MAX_CHARS = 320;
+const HERO_SUBJECT_MAX_HEADINGS = 5;
+const HERO_SUBJECT_HEADING_MAX_CHARS = 80;
 export const DEFAULT_HERO_IMAGE_MONTHLY_CAP_CENTS = 1000;
 export const ESTIMATED_GPT_IMAGE_1_COST_CENTS = 4;
 
@@ -62,19 +74,76 @@ export function heroImageStylePrompt(value: string | null | undefined) {
   return trimmed || SYSTEM_HERO_IMAGE_STYLE_PROMPT;
 }
 
-export function articleTopicForHero(post: Pick<BlogPostJson, "title" | "intro">) {
-  const firstParagraph = post.intro.replace(/\s+/g, " ").trim();
-  return [post.title.trim(), firstParagraph].filter(Boolean).join(" — ");
+export type HeroImagePostInput = Pick<BlogPostJson, "title" | "intro"> &
+  Partial<Pick<BlogPostJson, "dek" | "sections">>;
+
+function compactHeroText(value: unknown, maxChars: number) {
+  if (typeof value !== "string") return "";
+  const text = value
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length <= maxChars) return text;
+  const clipped = text.slice(0, maxChars);
+  const lastSpace = clipped.lastIndexOf(" ");
+  return (lastSpace > maxChars * 0.6 ? clipped.slice(0, lastSpace) : clipped).replace(
+    /[\s,;:.—–-]+$/,
+    "",
+  );
 }
 
+/**
+ * Compact, meaningful description of what the article is about: title, a
+ * clipped dek/intro summary, and the first few section headings. Reads
+ * defensively because regeneration feeds this from stored post metadata, which
+ * can be a legacy shape.
+ */
+export function articleTopicForHero(post: HeroImagePostInput) {
+  const title = compactHeroText(post.title, 160);
+  const summary = compactHeroText(
+    [post.dek, post.intro].filter((part) => typeof part === "string").join(" "),
+    HERO_SUBJECT_SUMMARY_MAX_CHARS,
+  );
+  const headings = (Array.isArray(post.sections) ? post.sections : [])
+    .map((section) =>
+      compactHeroText(
+        section && typeof section === "object" ? section.heading : null,
+        HERO_SUBJECT_HEADING_MAX_CHARS,
+      ),
+    )
+    .filter(Boolean)
+    .slice(0, HERO_SUBJECT_MAX_HEADINGS);
+
+  return [
+    title ? `Article title: ${title}` : "",
+    summary ? `Summary: ${summary}` : "",
+    headings.length ? `Key points: ${headings.join("; ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Single prompt builder for first generation and regeneration. The style is
+ * the tenant's saved prompt (or the generic default); the subject is always
+ * grounded in the article.
+ */
 export function buildHeroImagePrompt({
   stylePrompt,
   post,
 }: {
   stylePrompt: string | null | undefined;
-  post: Pick<BlogPostJson, "title" | "intro">;
+  post: HeroImagePostInput;
 }) {
-  return `${heroImageStylePrompt(stylePrompt)} — ${articleTopicForHero(post)}`;
+  const style = heroImageStylePrompt(stylePrompt).replace(/[.\s]+$/, "");
+  return [
+    `${style}.`,
+    HERO_IMAGE_HARD_CONSTRAINTS,
+    "Depict a realistic scene whose subject clearly reflects this article:",
+    articleTopicForHero(post),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function heroImageStoragePath({
@@ -176,6 +245,7 @@ export function applyAiHeroToMetadata({
       ...previousState,
       activeUrl: url,
       revertedAt: null,
+      removedAt: null,
       lastError: null,
       images: [
         ...previousImages,
@@ -228,6 +298,53 @@ export function revertAiHeroMetadata({
       ...previousState,
       activeUrl: null,
       revertedAt: new Date().toISOString(),
+      removedAt: null,
+    },
+  };
+}
+
+/**
+ * Explicit "no hero image" state. Unlike the gradient fallback (legacy posts,
+ * failed generation, revert), this clears the hero and OG image entirely and
+ * records `aiHeroImage.removedAt` so renderers, previews, and the checklist
+ * can tell a deliberate removal from a fallback. Generation history is kept;
+ * a later successful regeneration restores the hero via
+ * `applyAiHeroToMetadata`, and a failed one leaves this state untouched.
+ */
+export function removeHeroFromMetadata({
+  metadata,
+}: {
+  metadata: Record<string, unknown>;
+}): Record<string, unknown> {
+  const previousState =
+    metadata.aiHeroImage &&
+    typeof metadata.aiHeroImage === "object" &&
+    !Array.isArray(metadata.aiHeroImage)
+      ? (metadata.aiHeroImage as Record<string, unknown>)
+      : {};
+  const hero =
+    metadata.hero && typeof metadata.hero === "object" && !Array.isArray(metadata.hero)
+      ? (metadata.hero as Record<string, unknown>)
+      : {};
+  const seoIsRecord = Boolean(
+    metadata.seo && typeof metadata.seo === "object" && !Array.isArray(metadata.seo),
+  );
+
+  return {
+    ...metadata,
+    hero: {
+      ...hero,
+      // post.schema.json requires hero.url to be a string; empty means none.
+      url: "",
+      alt: typeof hero.alt === "string" ? hero.alt : "",
+    },
+    ...(seoIsRecord
+      ? { seo: { ...(metadata.seo as Record<string, unknown>), ogImage: null } }
+      : {}),
+    aiHeroImage: {
+      ...previousState,
+      activeUrl: null,
+      removedAt: new Date().toISOString(),
     },
   };
 }
@@ -336,7 +453,7 @@ export async function generateAndStoreHeroImage({
 }: {
   tenant: HeroImageTenantConfig;
   postId: string;
-  post: Pick<BlogPostJson, "title" | "intro">;
+  post: HeroImagePostInput;
   metadata: Record<string, unknown>;
   openai?: OpenAiImageClient;
 }): Promise<HeroImageResult> {

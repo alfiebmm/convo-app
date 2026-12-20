@@ -131,6 +131,10 @@ function articleJsonLd({ brand, post }) {
     },
   };
 
+  // No hero and no OG image (hero deliberately removed): omit the property
+  // instead of emitting an empty image URL.
+  if (!image) delete data.image;
+
   if (seo.canonicalUrl) {
     data.mainEntityOfPage = {
       '@type': 'WebPage',

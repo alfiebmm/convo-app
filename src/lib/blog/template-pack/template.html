@@ -12,15 +12,15 @@
 <meta property="og:type" content="article" />
 <meta property="og:title" content="{{default post.seo.metaTitle post.title}}" />
 <meta property="og:description" content="{{default post.seo.metaDescription post.dek}}" />
-<meta property="og:image" content="{{default post.seo.ogImage post.hero.url}}" />
+{{#if (default post.seo.ogImage post.hero.url)}}<meta property="og:image" content="{{default post.seo.ogImage post.hero.url}}" />{{/if}}
 {{#if post.seo.canonicalUrl}}<meta property="og:url" content="{{post.seo.canonicalUrl}}" />{{/if}}
 <meta property="og:site_name" content="{{brand.name}}" />
 
 <!-- Twitter -->
-<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:card" content="{{#if (default post.seo.ogImage post.hero.url)}}summary_large_image{{else}}summary{{/if}}" />
 <meta name="twitter:title" content="{{default post.seo.metaTitle post.title}}" />
 <meta name="twitter:description" content="{{default post.seo.metaDescription post.dek}}" />
-<meta name="twitter:image" content="{{default post.seo.ogImage post.hero.url}}" />
+{{#if (default post.seo.ogImage post.hero.url)}}<meta name="twitter:image" content="{{default post.seo.ogImage post.hero.url}}" />{{/if}}
 
 <!-- JSON-LD: Article -->
 <script type="application/ld+json">
@@ -29,7 +29,7 @@
   "@type": "Article",
   "headline": {{json post.title}},
   "description": {{json (default post.seo.metaDescription post.dek)}},
-  "image": [{{json (default post.seo.ogImage post.hero.url)}}],
+  {{#if (default post.seo.ogImage post.hero.url)}}"image": [{{json (default post.seo.ogImage post.hero.url)}}],{{/if}}
   {{#if post.seo.canonicalUrl}}"mainEntityOfPage": {"@type": "WebPage", "@id": {{json post.seo.canonicalUrl}} },{{/if}}
   {{#if post.seo.authoredAt}}"datePublished": {{json post.seo.authoredAt}},{{/if}}
   {{#if post.seo.modifiedAt}}"dateModified": {{json post.seo.modifiedAt}},{{/if}}
@@ -125,7 +125,7 @@
 
 <!-- Hero -->
 <header class="gh-blog-article-hero">
-  <div class="gh-blog-article-hero__layout">
+  <div class="gh-blog-article-hero__layout"{{#unless post.hero.url}} data-hero-image="none" style="display:block !important;"{{/unless}}>
     <div class="gh-blog-article-hero__inner">
       <p class="gh-blog-article-eyebrow">{{post.category}}</p>
       <h1 class="gh-blog-article-title">{{post.title}}</h1>
@@ -137,9 +137,11 @@
         {{#if post.meta.reviewer}}<span aria-hidden="true">·</span><span class="gh-blog-article-meta__review">{{post.meta.reviewer}}</span>{{/if}}
       </p>
     </div>
+    {{#if post.hero.url}}
     <figure class="gh-blog-article-hero__image">
       <img src="{{post.hero.url}}" alt="{{post.hero.alt}}" />
     </figure>
+    {{/if}}
   </div>
 </header>
 
